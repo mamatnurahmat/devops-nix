@@ -27,6 +27,7 @@
           docker-buildx
           kind
           arkade
+          ctop
 
           # CNCF Stack & Cloud Native Tools
           kubectl
@@ -47,6 +48,7 @@
           # Huawei Cloud CLI (hcloud) diinstall via shellHook
           gh
           git
+          lazygit
 
           # Encryption & Secrets Management
           gnupg
