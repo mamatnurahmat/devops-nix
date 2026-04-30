@@ -44,7 +44,7 @@
           ansible-lint
 
           # Cloud Service & Version Control
-          google-cloud-sdk    # GCP CLI (gcloud, gsutil, bq)
+          # Huawei Cloud CLI (hcloud) diinstall via shellHook
           gh
           git
 
@@ -53,11 +53,7 @@
           age
           sops
 
-          # AI & LLM Tools
-          aichat        # Universal LLM CLI untuk Claude, Gemini, OpenAI, Groq, dll
-          nodejs        # Runtime agar bisa install official npm Claude Code / Gemini CLI
-          ollama        # Local LLM runner (llama3, mistral, gemma, dsb.)
-          uv            # Fast Python package/env manager (untuk litellm proxy lokal)
+
 
           # Python & Pip
           python3
@@ -76,54 +72,33 @@
         shellHook = ''
           echo "🚀 Welcome to the DevOps Nix Environment!"
           echo "☁️  CNCF Tools loaded: kubectl, helm, kustomize, argocd, flux, k9s, dsb."
-          echo "☁️  GCP CLI loaded: gcloud, gsutil, bq"
+          echo "☁️  Huawei Cloud CLI loaded: hcloud"
           echo "🏢 Google Workspace CLI: GAM (gam7 via pip)"
-          echo "🐍 Python Tools loaded: python3, pip, pipx, uv"
-          echo "🤖 AI Tools loaded: aichat, ollama (local LLM), claude-code (npm), nodejs"
+          echo "🐍 Python Tools loaded: python3, pip, pipx"
           
-          # Setup folder global npm agar install package LLM dari npm tidak bentrok permission read-only Nix
-          export NPM_CONFIG_PREFIX="$HOME/.npm-global"
-          export PATH="$NPM_CONFIG_PREFIX/bin:$HOME/.local/bin:$HOME/.local/share/uv/tools/bin:$PATH"
-
-          # Auto-install Claude Code jika belum terinstall
-          if ! command -v claude &>/dev/null; then
-            echo "📦 Menginstall Claude Code CLI..."
-            npm install -g @anthropic-ai/claude-code --quiet && echo "✅ Claude Code berhasil diinstall (claude)" || echo "⚠️  Gagal install Claude Code, coba manual: npm i -g @anthropic-ai/claude-code"
-          fi
+          # Tambahkan ~/.local/bin ke PATH (misal untuk tool yang diinstall via pipx)
+          export PATH="$HOME/.local/bin:$PATH"
 
           # Auto-install GAM (Google Workspace CLI) jika belum terinstall
           if ! command -v gam &>/dev/null; then
-            echo "📦 Menginstall GAM (Google Workspace CLI)..."
-            pip install --user gam7 --quiet && echo "✅ GAM berhasil diinstall (gam). Jalankan 'gam version' untuk cek." || echo "⚠️  Gagal install GAM, coba manual: pip install --user gam7"
+            echo "📦 Menginstall GAM (Google Workspace CLI) via pipx..."
+            pipx install gam7 --quiet && echo "✅ GAM berhasil diinstall (gam). Jalankan 'gam version' untuk cek." || echo "⚠️  Gagal install GAM, coba manual: pipx install gam7"
           fi
 
-          # Info GCP CLI
-          echo "☁️  GCP CLI tersedia. Gunakan 'gcloud init' untuk setup awal."
+          # Huawei Cloud CLI (KooCLI) dikonfigurasi via Docker Image (hcloudcli)
 
-          # Info Ollama
-          echo "🦙 Ollama tersedia. Gunakan 'ollama serve' untuk menjalankan server lokal."
-
-          # ── Info Claude Code ────────────────────────────────────────────────
-          echo ""
-          echo "╔══════════════════════════════════════════════════════════════╗"
-          echo "║  🤖 Claude Code Usage                                       ║"
-          echo "║  CLOUD (Anthropic API):                                     ║"
-          echo "║    export ANTHROPIC_API_KEY='sk-ant-...'                    ║"
-          echo "║    claude                                                   ║"
-          echo "║  LOCAL (Ollama - no API key needed):                        ║"
-          echo "║    ./init-cloude-local.sh --local                           ║"
-          echo "║    aichat --model ollama:gemma3:latest                      ║"
-          echo "╚══════════════════════════════════════════════════════════════╝"
+          # Info Huawei Cloud CLI
+          echo "☁️  Huawei Cloud CLI tersedia. Gunakan 'hcloud configure' untuk setup awal."
 
           # Manajemen Docker/Colima daemon khusus untuk macOS
           if [ "$(uname)" = "Darwin" ]; then
             export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
             if ! docker ps >/dev/null 2>&1; then
               echo "🐳 Docker daemon belum responsif. Memulai Colima..."
-              if ! colima start; then
+              if ! colima start --cpu 8 --memory 16; then
                 echo "⚠️  Colima gagal start (kemungkinan crash disk lock). Melakukan recovery (force stop)..."
                 colima stop -f || true
-                colima start || echo "🚨 Gagal menjalankan Colima. Silahkan cek error log dengan 'colima status'."
+                colima start --cpu 8 --memory 16 || echo "🚨 Gagal menjalankan Colima. Silahkan cek error log dengan 'colima status'."
               fi
             fi
           else
@@ -131,6 +106,33 @@
             if [ -z "$DOCKER_HOST" ] && [ -S "/var/run/docker.sock" ] && [ ! -w "/var/run/docker.sock" ]; then
               echo "⚠️  Warning: /var/run/docker.sock is not writable. Consider adding your user to the 'docker' group."
             fi
+          fi
+
+          # Buat direktori konfigurasi KooCLI untuk menghindari root ownership via docker mount
+          mkdir -p "$HOME/.hcloud"
+
+          # Auto-install Huawei Cloud CLI Docker Image (hcloudcli)
+          if docker ps >/dev/null 2>&1; then
+            if ! docker image inspect hcloudcli &>/dev/null; then
+              echo "📦 Membangun Docker Image untuk Huawei Cloud CLI (KooCLI)..."
+              HW_TMP_DIR=$(mktemp -d)
+              HW_ARCH="amd64"
+              if [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; then HW_ARCH="arm64"; fi
+              cat << DOCKERFILE > "$HW_TMP_DIR/Dockerfile"
+FROM alpine:latest
+RUN apk add --no-cache bash curl libc6-compat
+RUN curl -sSL https://hwcloudcli.obs.cn-north-1.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-''${HW_ARCH}.tar.gz -o hcloud.tar.gz && \
+    tar -zxvf hcloud.tar.gz && \
+    mv hcloud /usr/local/bin/ && \
+    rm hcloud.tar.gz
+ENTRYPOINT ["/usr/local/bin/hcloud"]
+DOCKERFILE
+              docker build -t hcloudcli "$HW_TMP_DIR" >/dev/null 2>&1
+              rm -rf "$HW_TMP_DIR"
+              echo "✅ Huawei Cloud CLI Docker Image berhasil dibangun (hcloudcli)."
+            fi
+          else
+            echo "⚠️  Docker belum berjalan, skip build Huawei Cloud CLI Docker Image."
           fi
 
           # Only drop into zsh if we are not already in it inside the nix shell
@@ -162,6 +164,9 @@
             
             # Alias agy untuk Antigravity IDE
             alias agy="antigravity"
+            
+            # Alias hcloud untuk menjalankan KooCLI di dalam Docker
+            alias hcloud='docker run --rm -it -v ~/.hcloud:/root/.hcloud -v $(pwd):/workspace -w /workspace hcloudcli'
             
             # Aktifkan plugin ZSH dari Nix
             source ${pkgs.zsh-autosuggestions}/share/zsh-autosuggestions/zsh-autosuggestions.zsh
